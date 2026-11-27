@@ -83,7 +83,7 @@ const JSON_TYPES = new Set(["object", "array", "string", "number", "integer", "b
 const HIDDEN_KEYS = new Set(["~kind", "~optional", "~readonly", "~immutable", "~unsafe"]);
 const KNOWN_KINDS = new Set([
 	"Object", "Array", "String", "Number", "Integer", "Boolean", "Null", "Literal",
-	"Union", "Intersect", "Enum", "Unknown", "Any",
+	"Union", "Intersect", "Enum", "Unknown", "Any", "Record",
 ]);
 
 /** Include non-enumerable keys (TypeBox validators can be hidden), but reject
@@ -122,6 +122,8 @@ function sanitizeNode(value: object, depth: number, budget: ProjectionBudget): P
 	const entries = plainEntries(value, budget);
 	if (!entries) return { reason: "unsupported_keyword" };
 	const output: Record<string, unknown> = {};
+	let patternRecordSchema: Record<string, unknown> | undefined;
+	let hasNamedProperties = false;
 	for (const [key, candidate] of entries) {
 		if (key.startsWith("~")) {
 			if (!HIDDEN_KEYS.has(key)) return { reason: "unsupported_keyword" };
@@ -157,7 +159,24 @@ function sanitizeNode(value: object, depth: number, budget: ProjectionBudget): P
 				if ("reason" in sanitized) return sanitized;
 				properties[name] = sanitized.schema;
 			}
+			hasNamedProperties = propertyEntries.length > 0;
 			output.properties = properties;
+			continue;
+		}
+		if (key === "patternProperties") {
+			if (types.isProxy(candidate)) return { reason: "unsupported_keyword" };
+			if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) {
+				return { reason: "invalid_keyword_value" };
+			}
+			const patternEntries = plainEntries(candidate, budget);
+			if (!patternEntries) return { reason: "unsupported_keyword" };
+			if (patternEntries.length !== 1 || patternEntries[0]![0] !== "^.*$") {
+				return { reason: "unsupported_keyword" };
+			}
+			spend(budget, 0, "additionalProperties".length + 3);
+			const sanitized = sanitizeSchema(patternEntries[0]![1], depth + 1, budget);
+			if ("reason" in sanitized) return sanitized;
+			patternRecordSchema = sanitized.schema;
 			continue;
 		}
 		if (key === "items" || (key === "additionalProperties" && typeof candidate !== "boolean")) {
@@ -206,6 +225,14 @@ function sanitizeNode(value: object, depth: number, budget: ProjectionBudget): P
 		for (const item of scalars) chars += scalarChars(item);
 		spend(budget, 0, chars);
 		output[key] = list ?? candidate;
+	}
+	if (patternRecordSchema !== undefined) {
+		// Only a catch-all record without named properties or additionalProperties
+		// matches additionalProperties semantics without silently widening.
+		if (Object.hasOwn(output, "additionalProperties") || hasNamedProperties) {
+			return { reason: "unsupported_keyword" };
+		}
+		output.additionalProperties = patternRecordSchema;
 	}
 	// A singleton enum also supports MCP consumers which ignore const.
 	if ("const" in output && !("enum" in output)) {
