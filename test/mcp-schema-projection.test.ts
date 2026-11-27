@@ -157,6 +157,53 @@ describe("MCP schema projection", () => {
 		omitted(property({ enum: new Array(2 ** 32 - 1) }), "too_large");
 	});
 
+	it("normalizes catch-all Type.Record patternProperties to additionalProperties while rejecting non-equivalent patterns", () => {
+		const recordTool = tool(Type.Object({
+			code: Type.String(),
+			payloads: Type.Optional(Type.Record(Type.String(), Type.String(), { description: "Named payloads" })),
+		}));
+		expect(projectedSchema(recordTool)).toEqual({
+			type: "object",
+			required: ["code"],
+			properties: {
+				code: { type: "string" },
+				payloads: {
+					type: "object",
+					description: "Named payloads",
+					additionalProperties: { type: "string" },
+				},
+			},
+		});
+		expect(projectedSchema(tool({ type: "object", properties: {}, patternProperties: { "^.*$": { type: "string" } } }))).toEqual({
+			type: "object",
+			properties: {},
+			additionalProperties: { type: "string" },
+		});
+
+		for (const value of [
+			Type.Record(Type.String({ pattern: "^[a-z]+$" }), Type.String()),
+			{ type: "object", patternProperties: {} },
+			{ type: "object", patternProperties: { "^.*$": { type: "string" }, "^x": { type: "number" } } },
+			{ type: "object", additionalProperties: false, patternProperties: { "^.*$": { type: "string" } } },
+			{ type: "object", patternProperties: { "^.*$": { type: "string" } }, additionalProperties: false },
+			{ type: "object", properties: { a: { type: "number" } }, patternProperties: { "^.*$": { type: "string" } } },
+			{ type: "object", patternProperties: { "^.*$": { type: "string" } }, properties: { a: { type: "number" } } },
+			{ type: "object", patternProperties: { "^.*$": { type: "string", not: { const: "" } } } },
+		]) omitted(property(value), "unsupported_keyword");
+
+		let invoked = 0;
+		const accessor = {};
+		Object.defineProperty(accessor, "^.*$", { enumerable: true, get() { invoked++; throw new Error("no"); } });
+		const proxy = new Proxy({ "^.*$": { type: "string" } }, { ownKeys() { invoked++; throw new Error("no"); } });
+		class CustomPatterns { "^.*$" = { type: "string" }; }
+		for (const patterns of [accessor, proxy, new CustomPatterns(), { "^.*$": { type: "string" }, [Symbol("extra")]: true }]) {
+			omitted(property({ type: "object", patternProperties: patterns }), "unsupported_keyword");
+		}
+		expect(invoked).toBe(0);
+		omitted(property({ type: "object", patternProperties: [] }), "invalid_keyword_value");
+		omitted({ type: "object", patternProperties: { "^.*$": nested(16) } }, "too_deep");
+	});
+
 	it("advertises exact choices over MCP and retains original call-time validation", async () => {
 		const onCall = vi.fn(async () => ({ content: [{ type: "text" as const, text: "ok" }] }));
 		const bridge = new PiMcpBridge({ tools: [route], onCall });
