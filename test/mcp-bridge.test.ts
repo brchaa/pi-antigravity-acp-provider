@@ -16,6 +16,49 @@ const tools: Tool[] = [
 ];
 
 describe("PiMcpBridge", () => {
+	it("exposes Type.Record parameters as additionalProperties and preserves original schema validation", async () => {
+		const recordTools: Tool[] = [
+			{
+				name: "exec_like",
+				description: "Run with payloads",
+				parameters: Type.Object({
+					code: Type.String(),
+					payloads: Type.Optional(Type.Record(Type.String(), Type.String())),
+				}),
+			},
+		];
+		const onCall = vi.fn(async ({ arguments: args }) => ({
+			content: [{ type: "text" as const, text: JSON.stringify(args) }],
+		}));
+		const bridge = new PiMcpBridge({ tools: recordTools, onCall });
+		expect(bridge.omissions).toEqual([]);
+		const descriptor = await bridge.start();
+		if (!descriptor || !("url" in descriptor)) throw new Error("bridge did not start");
+		const headers = Object.fromEntries(descriptor.headers.map((header) => [header.name, header.value]));
+		const client = new Client({ name: "record-bridge-test", version: "1" }, { capabilities: {} });
+		const transport = new StreamableHTTPClientTransport(new URL(descriptor.url), {
+			requestInit: { headers },
+		});
+		try {
+			await client.connect(transport as Parameters<typeof client.connect>[0]);
+			const catalog = await client.listTools();
+			expect(catalog.tools[0]?.name).toBe("pi_exec_like");
+			expect(catalog.tools[0]?.inputSchema.properties?.payloads).toEqual({
+				type: "object",
+				additionalProperties: { type: "string" },
+			});
+			const invalid = await client.callTool({ name: "pi_exec_like", arguments: { code: "return 1", payloads: { bad: 123 } } });
+			expect(invalid.isError).toBe(true);
+			expect(onCall).not.toHaveBeenCalled();
+			const valid = await client.callTool({ name: "pi_exec_like", arguments: { code: "return 1", payloads: { ok: "value" } } });
+			expect(valid.isError).toBeFalsy();
+			expect(onCall).toHaveBeenCalledOnce();
+		} finally {
+			await client.close();
+			await bridge.close();
+		}
+	});
+
 	it("authenticates, lists namespaced tools, and revalidates arguments", async () => {
 		const onCall = vi.fn(async ({ arguments: args }) => ({
 			content: [{ type: "text" as const, text: String(args.text) }],
