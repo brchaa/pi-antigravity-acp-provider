@@ -625,7 +625,16 @@ export class AntigravityRuntime {
 				if (binding.permission) cancelPermission(binding);
 				if (binding.pendingTools.size > 0) cancelPiTools(binding, "Antigravity turn ended before Pi returned the tool result");
 			}
-			if (binding.permission || binding.pendingTools.size > 0) {
+			let replayFrom: number | undefined;
+			const parked = binding.permission || binding.pendingTools.size > 0;
+			const parkedStart = parked ? parkedContextStart(binding, context.messages) : undefined;
+			if (parkedStart !== undefined && context.messages.slice(parkedStart).some((message) => message.role === "user")) {
+				// Returning a tool result would let the old prompt run on without the
+				// steer. Reconstruct with the result in history and the steer as input.
+				replayFrom = parkedStart;
+				await this.invalidateBinding(binding);
+				this.assertSessionEpoch(key, epoch, sessionEpoch);
+			} else if (parked) {
 				const permission = binding.permission;
 				const permissionResult = permission ? findPermissionResult(context, permission.id) : undefined;
 				const results = [...binding.pendingTools.values()].map((pending) => ({
@@ -724,7 +733,7 @@ export class AntigravityRuntime {
 					unseenStart += 1;
 				}
 				const parts = adaptPromptToCapabilities(
-					buildPromptParts(context, fresh, unseenStart),
+					buildPromptParts(context, fresh, unseenStart, replayFrom),
 					binding.initialize,
 				);
 				await this.modeChanges;
@@ -1413,6 +1422,20 @@ function findPermissionResult(context: Context, requestId: string): PermissionTo
 			requestId,
 			cancelled: true,
 		};
+	}
+	return undefined;
+}
+
+function parkedContextStart(binding: Binding, messages: Context["messages"]): number | undefined {
+	const start = binding.pendingContextCount;
+	if (messagesFingerprint(messages.slice(0, start)) === binding.pendingContextFingerprint) return start;
+	// A system checkpoint or compaction can change the prefix without removing
+	// the assistant message that exposed the parked tool or permission.
+	if (!binding.writer) return undefined;
+	const expected = messageFingerprint(binding.writer.message);
+	for (let index = messages.length - 1; index >= 0; index--) {
+		const message = messages[index];
+		if (message?.role === "assistant" && messageFingerprint(message) === expected) return index;
 	}
 	return undefined;
 }
