@@ -19,13 +19,16 @@ const echoTools = [{ name: "echo", description: "Echo text", parameters: Type.Ob
 let root: string;
 let callsFile: string;
 let argvFile: string;
+let acpArgs: string[];
 let runtime: AntigravityRuntime | undefined;
 
 beforeEach(() => {
 	root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "native-agy-")));
 	callsFile = path.join(root, "calls.jsonl");
 	argvFile = path.join(root, "argv.jsonl");
-	vi.stubEnv("PI_CODING_AGENT_DIR", path.join(root, "pi"));
+	const agentDir = path.join(root, "pi");
+	vi.stubEnv("PI_CODING_AGENT_DIR", agentDir);
+	acpArgs = ["acp", "--gemini-dir", path.join(agentDir, "antigravity-acp-provider", "gemini")];
 	vi.stubEnv("GEMINI_HOME", path.join(root, "cli-home"));
 	vi.stubEnv("AGY_ACP_FORCE_FILE_STORAGE", undefined);
 	vi.stubEnv("FAKE_AGENT_LOG_FILE", callsFile);
@@ -50,7 +53,6 @@ fs.appendFileSync(${JSON.stringify(argvFile)}, JSON.stringify({
 	args, cwd: process.cwd(), home: process.env.GEMINI_HOME,
 	forceStorage: process.env.AGY_ACP_FORCE_FILE_STORAGE
 }) + "\\n");
-if (args[0] !== "acp" || args.length > 2 || (args.length === 2 && args[1] !== "--dangerously-skip-permissions")) process.exit(1);
 process.argv[2] = ${JSON.stringify(scenario)};
 import(${JSON.stringify(fixture)});
 `, { mode: 0o700 });
@@ -65,6 +67,7 @@ describe("explicit native agy ACP", () => {
 	it.skipIf(process.platform === "win32")("uses host auth, bridges Pi tools without an MCP advertisement, and launches yolo", async () => {
 		vi.stubEnv("AGY_ACP_CLI", installFakeCli());
 		vi.stubEnv("AGY_ACP_BIN", fileURLToPath(new URL("./fixtures/fake-agent.mjs", import.meta.url)));
+		vi.stubEnv("PI_CODING_AGENT_DIR", path.relative(process.cwd(), path.join(root, "pi")));
 		runtime = new AntigravityRuntime();
 		const { provider } = createAntigravityProvider(runtime);
 		expect(provider.id).toBe(model.provider);
@@ -96,9 +99,9 @@ describe("explicit native agy ACP", () => {
 			omittedTools: [],
 		});
 		const argv = records(argvFile);
-		expect(argv[0]?.args).toEqual(["acp"]); // Catalog discovery does not need privileged permissions.
+		expect(argv[0]?.args).toEqual(acpArgs); // Catalog discovery does not need privileged permissions.
 		expect(argv.at(-1)).toEqual({
-			args: ["acp", "--dangerously-skip-permissions"], cwd: workspace, home: path.join(root, "cli-home"),
+			args: [...acpArgs, "--dangerously-skip-permissions"], cwd: workspace, home: path.join(root, "cli-home"),
 		});
 		const calls = records(callsFile);
 		expect(calls.map((call) => call.method)).not.toContain("authenticate");
@@ -139,7 +142,7 @@ describe("explicit native agy ACP", () => {
 		expect((await runtime.snapshot()).processes[0]).toMatchObject({
 			confirmedPermissionMode: "auto_edit", confirmedAcpModeId: "accept-edits",
 		});
-		expect(records(argvFile).map(({ args }) => args)).toEqual([["acp"]]);
+		expect(records(argvFile).map(({ args }) => args)).toEqual([acpArgs]);
 		await runtime.setPermissionMode("yolo");
 		expect((await runtime.snapshot()).bindings).toBe(0);
 		expect((await prompt()).stopReason).toBe("stop");
@@ -147,7 +150,7 @@ describe("explicit native agy ACP", () => {
 		expect((await runtime.snapshot()).bindings).toBe(0);
 		expect((await prompt()).stopReason).toBe("stop");
 		expect(records(argvFile).map(({ args }) => args)).toEqual([
-			["acp"], ["acp", "--dangerously-skip-permissions"], ["acp"],
+			acpArgs, [...acpArgs, "--dangerously-skip-permissions"], acpArgs,
 		]);
 	});
 
@@ -176,7 +179,7 @@ describe("explicit native agy ACP", () => {
 			content: [{ type: "text", text: "Late tool result" }],
 		}], tools: echoTools }, options).stream.result();
 		expect(result.stopReason).toBe("stop");
-		expect(records(argvFile).map(({ args }) => args)).toEqual([["acp", "--dangerously-skip-permissions"], ["acp"]]);
+		expect(records(argvFile).map(({ args }) => args)).toEqual([[...acpArgs, "--dangerously-skip-permissions"], acpArgs]);
 		const prompts = records(callsFile).filter((call) => call.method === "session/prompt");
 		expect(prompts).toHaveLength(2);
 		expect(JSON.stringify(prompts[1]?.prompt)).toContain("Late tool result");

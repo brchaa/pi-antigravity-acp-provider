@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import path from "node:path";
 
-import { resolveConfigRoot } from "../config.js";
+import { resolveProviderGeminiDir } from "../config.js";
 import { inspectAntigravityAuth, resolveAntigravityAcpDirectory } from "./antigravity.js";
 
 /** Selects the Antigravity ACP server's secure-file credential backend
@@ -23,7 +23,7 @@ export function fileBackedAcpEnvironment(home: string, env: NodeJS.ProcessEnv = 
 }
 
 export function providerAcpEnvironment(env?: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
-	return fileBackedAcpEnvironment(path.resolve(resolveConfigRoot(), "gemini"), env);
+	return fileBackedAcpEnvironment(resolveProviderGeminiDir(), env);
 }
 
 export function providerAcpDirectory(): string {

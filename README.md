@@ -55,6 +55,8 @@ AGY_ACP_CLI="$(command -v agy)" pi
 
 Select an `antigravity-acp-cli` model in Pi's `/model` picker. The provider runs `agy acp` in the Pi session's working directory and uses the CLI's own credentials without touching Pi's existing `antigravity-acp` login. Use `/antigravity-acp setup` to probe the CLI. Pi tools use the same authenticated loopback HTTP MCP bridge as the standalone backend. This works on `agy` 1.5.25 even though its ACP handshake doesn't advertise HTTP MCP; no `mcp_config.json` is needed.
 
+The CLI must support `agy acp --gemini-dir`. The provider sets this to `<Pi agent dir>/antigravity-acp-provider/gemini` (by default `~/.pi/agent/antigravity-acp-provider/gemini`) instead of `~/.gemini`. Sessions using the same Pi profile share this directory. The CLI stores its app data in `antigravity-cli/` alongside the standalone server's `antigravity-acp/`. This separates files, not accounts: the CLI can still use your OS keyring.
+
 Use `/antigravity-acp permissions` to select `default` (ask before sensitive operations), `auto-edit` (agy's `accept-edits` mode), or `yolo` (the provider default; runs `agy acp --dangerously-skip-permissions` to auto-approve tool requests). Switching to or from `yolo` recreates the ACP session so the new process has the right launch flags.
 
 The native backend does not support managed updates, Pi-side quota checks or account changes, or cross-restart ACP session restoration.

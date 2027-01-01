@@ -31,6 +31,10 @@ export function resolveConfigRoot(): string {
 	return path.join(resolvePiAgentDir(), "antigravity-acp-provider");
 }
 
+export function resolveProviderGeminiDir(): string {
+	return path.resolve(resolveConfigRoot(), "gemini");
+}
+
 // agy writes files (skills/system/…) into the cwd of a session. Sessions that only read
 // models, quota or auth use this folder, so they do not write into the user's workspace.
 export function resolveUtilityCwd(): string {

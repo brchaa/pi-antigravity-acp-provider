@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import type { PermissionMode } from "../config.js";
+import { type PermissionMode, resolveProviderGeminiDir } from "../config.js";
 import { AntigravityAcpError } from "./errors.js";
 
 export function nativeAgySupportsMcpHttp(advertised: boolean | undefined): boolean {
@@ -19,7 +19,7 @@ export function resolveNativeAgy(pathSetting: string, mode: PermissionMode = "de
 		try {
 			fs.accessSync(command, fs.constants.X_OK);
 			if (fs.statSync(command).isFile()) {
-				const args = ["acp"];
+				const args = ["acp", "--gemini-dir", resolveProviderGeminiDir()];
 				if (nativeAgyPermissionPolicy(mode).skipPermissions) args.push("--dangerously-skip-permissions");
 				return { command, args };
 			}
